@@ -1,4 +1,7 @@
 import uuid
+from datetime import datetime
+from typing import Optional, List, TYPE_CHECKING
+from sqlalchemy import Column, JSON
 
 from pydantic import EmailStr
 from sqlmodel import Field, Relationship, SQLModel
@@ -44,6 +47,8 @@ class User(UserBase, table=True):
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
     hashed_password: str
     items: list["Item"] = Relationship(back_populates="owner", cascade_delete=True)
+    activities: list["Activity"] = Relationship(back_populates="creator", cascade_delete=True)
+    updated_pages: list["Page"] = Relationship(back_populates="updater")
 
 
 # Properties to return via API, id is always required
@@ -111,3 +116,115 @@ class TokenPayload(SQLModel):
 class NewPassword(SQLModel):
     token: str
     new_password: str = Field(min_length=8, max_length=128)
+
+
+# Activity Models
+class ActivityBase(SQLModel):
+    title: str
+    slug: str = Field(index=True)
+    excerpt: Optional[str] = None
+    body_md: Optional[str] = None
+    hero_image_url: Optional[str] = None
+    hero_alt: Optional[str] = None
+    tags: Optional[List[str]] = Field(default_factory=list, sa_column=Column(JSON))
+    is_published: bool = False
+    published_at: Optional[datetime] = None
+    created_by: Optional[uuid.UUID] = Field(default=None, foreign_key="user.id")
+
+
+class Activity(ActivityBase, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    created_at: datetime = Field(default_factory=datetime.utcnow)
+    updated_at: datetime = Field(default_factory=datetime.utcnow)
+
+    # Relationships
+    images: List["ActivityImage"] = Relationship(back_populates="activity")
+    creator: Optional["User"] = Relationship(back_populates="activities")
+
+    def __repr__(self) -> str:
+        return f"<Activity(id={self.id}, title='{self.title}', published={self.is_published})>"
+
+
+class ActivityImageBase(SQLModel):
+    image_url: str
+    width: Optional[int] = None
+    height: Optional[int] = None
+    alt_text: Optional[str] = None
+    sort_order: int = 0
+
+
+class ActivityImage(ActivityImageBase, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    activity_id: int = Field(foreign_key="activity.id")
+    created_at: datetime = Field(default_factory=datetime.utcnow)
+
+    # Relationships
+    activity: Activity = Relationship(back_populates="images")
+
+    def __repr__(self) -> str:
+        return f"<ActivityImage(id={self.id}, activity_id={self.activity_id})>"
+
+
+class ActivityCreate(ActivityBase):
+    tags: Optional[List[str]] = Field(default_factory=list)
+
+
+class ActivityUpdate(SQLModel):
+    title: Optional[str] = None
+    slug: Optional[str] = None
+    excerpt: Optional[str] = None
+    body_md: Optional[str] = None
+    hero_image_url: Optional[str] = None
+    hero_alt: Optional[str] = None
+    tags: Optional[List[str]] = None
+    is_published: Optional[bool] = None
+
+
+class ActivityPublic(ActivityBase):
+    id: int
+    created_at: datetime
+    updated_at: datetime
+    images: List[ActivityImage] = []
+
+
+class ActivitiesPublic(SQLModel):
+    activities: List[ActivityPublic]
+    count: int
+
+
+class ActivityImageCreate(ActivityImageBase):
+    pass
+
+
+class ActivityImagePublic(ActivityImageBase):
+    id: int
+    activity_id: int
+    created_at: datetime
+
+
+# Page Models
+class PageBase(SQLModel):
+    title: str
+    body_md: str
+
+
+class Page(PageBase, table=True):
+    key: str = Field(primary_key=True)  # visi-misi, sejarah, struktur
+    updated_at: datetime = Field(default_factory=datetime.utcnow)
+    updated_by: Optional[uuid.UUID] = Field(default=None, foreign_key="user.id")
+
+    # Relationships
+    updater: Optional["User"] = Relationship(back_populates="updated_pages")
+
+    def __repr__(self) -> str:
+        return f"<Page(key='{self.key}', title='{self.title}')>"
+
+
+class PageUpdate(SQLModel):
+    title: Optional[str] = None
+    body_md: Optional[str] = None
+
+
+class PagePublic(PageBase):
+    key: str
+    updated_at: datetime
